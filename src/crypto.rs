@@ -89,8 +89,9 @@ const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst
 
 fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut w = [0u32; 64];
-    for (word, chunk) in w.iter_mut().take(16).zip(block.chunks_exact(4)) {
-        *word = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    let (words, _) = block.as_chunks::<4>();
+    for (word, chunk) in w.iter_mut().take(16).zip(words) {
+        *word = u32::from_be_bytes(*chunk);
     }
     for i in 16..64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -139,14 +140,11 @@ fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
 #[must_use]
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     let mut state = SHA256_H0;
-    let mut chunks = data.chunks_exact(64);
-    for chunk in &mut chunks {
-        let mut block = [0u8; 64];
-        block.copy_from_slice(chunk);
-        compress_block(&mut state, &block);
+    let (chunks, rem) = data.as_chunks::<64>();
+    for block in chunks {
+        compress_block(&mut state, block);
     }
 
-    let rem = chunks.remainder();
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let mut tail = [0u8; 128];
     tail[..rem.len()].copy_from_slice(rem);
@@ -246,15 +244,15 @@ pub fn base64_encode(data: &[u8]) -> String {
         return String::new();
     }
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    let mut chunks = data.chunks_exact(3);
-    for chunk in &mut chunks {
+    let (chunks, rem) = data.as_chunks::<3>();
+    for chunk in chunks {
         let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
         out.push(char::from(BASE64_TABLE[((n >> 18) & 0x3f) as usize]));
         out.push(char::from(BASE64_TABLE[((n >> 12) & 0x3f) as usize]));
         out.push(char::from(BASE64_TABLE[((n >> 6) & 0x3f) as usize]));
         out.push(char::from(BASE64_TABLE[(n & 0x3f) as usize]));
     }
-    match chunks.remainder() {
+    match rem {
         [b0] => {
             let n = u32::from(*b0) << 16;
             out.push(char::from(BASE64_TABLE[((n >> 18) & 0x3f) as usize]));
