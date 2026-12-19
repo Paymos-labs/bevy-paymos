@@ -1,8 +1,5 @@
-use bevy_app::{App, Update};
-use bevy_ecs::event::{EventReader, Events};
-use bevy_ecs::schedule::IntoSystemConfigs;
-use bevy_ecs::system::{ResMut, Resource};
-use bevy_ecs::world::World;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use bevy_paymos::canon::{
     InvoiceStatus, WebhookEventType, API_BASE_URL, CHECKOUT_HOST, SHORT_CHECKOUT_HOST,
 };
@@ -20,7 +17,7 @@ struct CapturedCheckoutEvents {
 }
 
 fn capture_validated(
-    mut reader: EventReader<PaymosCheckoutValidated>,
+    mut reader: MessageReader<PaymosCheckoutValidated>,
     mut log: ResMut<CapturedCheckoutEvents>,
 ) {
     for ev in reader.read() {
@@ -29,7 +26,7 @@ fn capture_validated(
 }
 
 fn capture_rejected(
-    mut reader: EventReader<PaymosCheckoutRejected>,
+    mut reader: MessageReader<PaymosCheckoutRejected>,
     mut log: ResMut<CapturedCheckoutEvents>,
 ) {
     for ev in reader.read() {
@@ -38,7 +35,7 @@ fn capture_rejected(
 }
 
 fn capture_webhooks(
-    mut reader: EventReader<PaymosWebhookEvent>,
+    mut reader: MessageReader<PaymosWebhookEvent>,
     mut log: ResMut<CapturedCheckoutEvents>,
 ) {
     for ev in reader.read() {
@@ -72,12 +69,12 @@ fn plugin_registers_resources_and_validates_in_single_ordered_update() {
     {
         let mut reqs = app
             .world_mut()
-            .resource_mut::<Events<PaymosCheckoutRequested>>();
-        reqs.send(PaymosCheckoutRequested::for_order(
+            .resource_mut::<Messages<PaymosCheckoutRequested>>();
+        reqs.write(PaymosCheckoutRequested::for_order(
             "order-1001",
             "https://checkout.paymos.io/invoice/inv_74BPZFhr9qy9Uz2fbRkdJX",
         ));
-        reqs.send(PaymosCheckoutRequested::for_order(
+        reqs.write(PaymosCheckoutRequested::for_order(
             "order-1002",
             "https://pay.paymos.io/i/inv_prod_1",
         ));
@@ -131,20 +128,20 @@ fn plugin_rejects_malicious_urls_and_redacts_accidental_secrets() {
     {
         let mut reqs = app
             .world_mut()
-            .resource_mut::<Events<PaymosCheckoutRequested>>();
-        reqs.send(PaymosCheckoutRequested::for_order(
+            .resource_mut::<Messages<PaymosCheckoutRequested>>();
+        reqs.write(PaymosCheckoutRequested::for_order(
             "bad-js",
             "javascript:alert(1)",
         ));
-        reqs.send(PaymosCheckoutRequested::for_order(
+        reqs.write(PaymosCheckoutRequested::for_order(
             "bad-query",
             "https://checkout.paymos.io/invoice/inv_1234?next=https://evil.example",
         ));
-        reqs.send(PaymosCheckoutRequested::for_order(
+        reqs.write(PaymosCheckoutRequested::for_order(
             "bad-port",
             "https://checkout.paymos.io:443/invoice/inv_1234",
         ));
-        reqs.send(PaymosCheckoutRequested::for_order(
+        reqs.write(PaymosCheckoutRequested::for_order(
             format!("leaked-{synth_secret}"),
             format!("https://checkout.paymos.io/invoice/{synth_secret}"),
         ));
@@ -193,11 +190,11 @@ fn config_respects_short_host_flag_and_validates_api_base_url() {
     {
         let mut reqs = app
             .world_mut()
-            .resource_mut::<Events<PaymosCheckoutRequested>>();
-        reqs.send(PaymosCheckoutRequested::new(
+            .resource_mut::<Messages<PaymosCheckoutRequested>>();
+        reqs.write(PaymosCheckoutRequested::new(
             "https://pay.paymos.io/i/inv_prod_1",
         ));
-        reqs.send(PaymosCheckoutRequested::new(
+        reqs.write(PaymosCheckoutRequested::new(
             "https://checkout.paymos.io/invoice/inv_prod_1",
         ));
     }

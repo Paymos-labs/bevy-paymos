@@ -19,21 +19,20 @@
 //! # Deterministic ECS Ordering Example
 //!
 //! ```
-//! use bevy_app::{App, Update};
-//! use bevy_ecs::event::{EventReader, EventWriter};
-//! use bevy_ecs::schedule::IntoSystemConfigs;
+//! use bevy_app::prelude::*;
+//! use bevy_ecs::prelude::*;
 //! use bevy_paymos::{
 //!     PaymosCheckoutRequested, PaymosCheckoutValidated, PaymosPlugin, PaymosSet,
 //! };
 //!
-//! fn emit_checkout(mut writer: EventWriter<PaymosCheckoutRequested>) {
-//!     writer.send(PaymosCheckoutRequested::for_order(
+//! fn emit_checkout(mut writer: MessageWriter<PaymosCheckoutRequested>) {
+//!     writer.write(PaymosCheckoutRequested::for_order(
 //!         "order-42",
 //!         "https://checkout.paymos.io/invoice/inv_74BPZFhr9qy9Uz2fbRkdJX",
 //!     ));
 //! }
 //!
-//! fn read_validated(mut reader: EventReader<PaymosCheckoutValidated>) {
+//! fn read_validated(mut reader: MessageReader<PaymosCheckoutValidated>) {
 //!     let events: Vec<_> = reader.read().collect();
 //!     assert_eq!(events.len(), 1);
 //!     assert_eq!(events[0].invoice_id, "inv_74BPZFhr9qy9Uz2fbRkdJX");
@@ -58,11 +57,8 @@ pub mod webhook;
 
 use core::str::FromStr;
 
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::event::{Event, EventReader, EventWriter, Events};
-use bevy_ecs::schedule::{IntoSystemConfigs, SystemSet};
-use bevy_ecs::system::{Res, Resource};
-use bevy_ecs::world::World;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 use crate::canon::{
     CryptoAsset, FiatCurrency, InvoiceStatus, NetworkInfo, WebhookEventType, API_BASE_URL,
@@ -256,8 +252,8 @@ impl PaymosAcceptedAssets {
     }
 }
 
-/// Event emitted by game UI or store systems requesting validation of a Paymos Hosted Checkout URL.
-#[derive(Event, Clone, Debug, Eq, PartialEq)]
+/// Message emitted by game UI or store systems requesting validation of a Paymos Hosted Checkout URL.
+#[derive(Message, Clone, Debug, Eq, PartialEq)]
 pub struct PaymosCheckoutRequested {
     /// Optional game/merchant order identifier for correlating validated/rejected events.
     pub order_id: Option<String>,
@@ -285,10 +281,10 @@ impl PaymosCheckoutRequested {
     }
 }
 
-/// Event emitted by [`validate_checkout_requests`] when a Hosted Checkout URL passes strict
+/// Message emitted by [`validate_checkout_requests`] when a Hosted Checkout URL passes strict
 /// Paymos allowlist validation (`https://checkout.paymos.io/invoice/{id}` or
 /// `https://pay.paymos.io/i/{id}`).
-#[derive(Event, Clone, Debug, Eq, PartialEq)]
+#[derive(Message, Clone, Debug, Eq, PartialEq)]
 pub struct PaymosCheckoutValidated {
     /// Redacted optional order correlation identifier copied from [`PaymosCheckoutRequested`].
     pub order_id: Option<String>,
@@ -300,11 +296,11 @@ pub struct PaymosCheckoutValidated {
     pub url: String,
 }
 
-/// Event emitted by [`validate_checkout_requests`] when a Hosted Checkout URL fails validation.
+/// Message emitted by [`validate_checkout_requests`] when a Hosted Checkout URL fails validation.
 ///
 /// The `reason` and `order_id` fields are always passed through fail-closed secret redaction
 /// before emission so accidental secret leakage cannot reach logs or HUD diagnostics.
-#[derive(Event, Clone, Debug, Eq, PartialEq)]
+#[derive(Message, Clone, Debug, Eq, PartialEq)]
 pub struct PaymosCheckoutRejected {
     /// Redacted optional order correlation identifier copied from [`PaymosCheckoutRequested`].
     pub order_id: Option<String>,
@@ -315,7 +311,7 @@ pub struct PaymosCheckoutRejected {
 }
 
 /// Verified Paymos webhook event delivered into Bevy ECS systems (server-side).
-#[derive(Event, Clone, Debug, PartialEq)]
+#[derive(Message, Clone, Debug, PartialEq)]
 pub struct PaymosWebhookEvent {
     /// Stable Paymos event identifier for idempotent deduplication.
     pub event_id: String,
@@ -397,10 +393,10 @@ impl Plugin for PaymosPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.config.clone())
             .init_resource::<PaymosAcceptedAssets>()
-            .add_event::<PaymosCheckoutRequested>()
-            .add_event::<PaymosCheckoutValidated>()
-            .add_event::<PaymosCheckoutRejected>()
-            .add_event::<PaymosWebhookEvent>()
+            .add_message::<PaymosCheckoutRequested>()
+            .add_message::<PaymosCheckoutValidated>()
+            .add_message::<PaymosCheckoutRejected>()
+            .add_message::<PaymosWebhookEvent>()
             .add_systems(
                 Update,
                 validate_checkout_requests.in_set(PaymosSet::ValidateCheckout),
@@ -412,9 +408,9 @@ impl Plugin for PaymosPlugin {
 /// either [`PaymosCheckoutValidated`] or a redacted [`PaymosCheckoutRejected`].
 pub fn validate_checkout_requests(
     config: Res<PaymosConfig>,
-    mut requests: EventReader<PaymosCheckoutRequested>,
-    mut validated: EventWriter<PaymosCheckoutValidated>,
-    mut rejected: EventWriter<PaymosCheckoutRejected>,
+    mut requests: MessageReader<PaymosCheckoutRequested>,
+    mut validated: MessageWriter<PaymosCheckoutValidated>,
+    mut rejected: MessageWriter<PaymosCheckoutRejected>,
 ) {
     for req in requests.read() {
         let safe_order_id = req
@@ -424,7 +420,7 @@ pub fn validate_checkout_requests(
 
         match validate_checkout_url(&req.checkout_url) {
             Ok(valid) if config.allow_short_checkout_host || valid.host == CHECKOUT_HOST => {
-                validated.send(PaymosCheckoutValidated {
+                validated.write(PaymosCheckoutValidated {
                     order_id: safe_order_id,
                     invoice_id: valid.invoice_id,
                     host: valid.host,
@@ -432,7 +428,7 @@ pub fn validate_checkout_requests(
                 });
             }
             Ok(_) => {
-                rejected.send(PaymosCheckoutRejected {
+                rejected.write(PaymosCheckoutRejected {
                     order_id: safe_order_id,
                     code: "short_checkout_host_disabled",
                     reason: redact_and_truncate(
@@ -444,7 +440,7 @@ pub fn validate_checkout_requests(
             }
             Err(err) => {
                 let raw_reason = format!("{err}");
-                rejected.send(PaymosCheckoutRejected {
+                rejected.write(PaymosCheckoutRejected {
                     order_id: safe_order_id,
                     code: err.code(),
                     reason: redact_and_truncate(&raw_reason, 256, &[]),
@@ -455,9 +451,9 @@ pub fn validate_checkout_requests(
 }
 
 /// Verifies an incoming `X-Webhook-Signature` + raw UTF-8 body on a Bevy server and emits the
-/// resulting [`PaymosWebhookEvent`] into `world`'s `Events<PaymosWebhookEvent>` queue.
+/// resulting [`PaymosWebhookEvent`] into `world`'s `Messages<PaymosWebhookEvent>` queue.
 ///
-/// Fails closed with [`WebhookError::Configuration`] if `Events<PaymosWebhookEvent>` is not
+/// Fails closed with [`WebhookError::Configuration`] if `Messages<PaymosWebhookEvent>` is not
 /// registered in `world` (add [`PaymosPlugin`] first) so verified webhooks are never silently
 /// dropped.
 ///
@@ -473,11 +469,11 @@ pub fn ingest_verified_webhook(
     now_unix: i64,
 ) -> Result<PaymosWebhookEvent, WebhookError> {
     let event = verifier.parse_webhook_event(signature_header, raw_body, now_unix)?;
-    let Some(mut queue) = world.get_resource_mut::<Events<PaymosWebhookEvent>>() else {
+    let Some(mut queue) = world.get_resource_mut::<Messages<PaymosWebhookEvent>>() else {
         return Err(WebhookError::Configuration(
-            "Events<PaymosWebhookEvent> is not registered in the Bevy World; add PaymosPlugin first.",
+            "Messages<PaymosWebhookEvent> is not registered in the Bevy World; add PaymosPlugin first.",
         ));
     };
-    queue.send(event.clone());
+    queue.write(event.clone());
     Ok(event)
 }

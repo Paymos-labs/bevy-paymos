@@ -1,9 +1,9 @@
 # bevy_paymos
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![Bevy 0.15](https://img.shields.io/badge/Bevy-0.15-232326.svg)](https://bevy.org)
+[![Bevy 0.20](https://img.shields.io/badge/Bevy-0.20-232326.svg)](https://bevy.org)
 
-Official [Paymos](https://paymos.io) plugin for the [Bevy](https://bevy.org) game engine (Bevy `0.15`, headless `bevy_app` + `bevy_ecs`, `#![forbid(unsafe_code)]`, pure-Rust zero-C cryptography).
+Official [Paymos](https://paymos.io) plugin for the [Bevy](https://bevy.org) game engine (Bevy `0.20`, headless `bevy_app` + `bevy_ecs`, `#![forbid(unsafe_code)]`, pure-Rust zero-C cryptography).
 
 `bevy_paymos` bridges Bevy ECS game clients and Rust/Bevy dedicated servers with Paymos Hosted Checkout, canonical `HMAC-SHA256` Merchant API v1 request signing, constant-time `X-Webhook-Signature` verification, and RFC 9457 `ProblemDetails` fail-closed secret redaction.
 
@@ -20,7 +20,7 @@ Official [Paymos](https://paymos.io) plugin for the [Bevy](https://bevy.org) gam
 2. **Trusted game backend / Bevy dedicated server (`auth` + `webhook`):**
    - Calls `https://api.paymos.io` (single shared host for both Production `*_live_*` and Sandbox `*_test_*` keys) with `Authorization: HMAC-SHA256 {api_key}:{base64_hmac_sha256}` and `X-Request-Timestamp: {unix_seconds}`.
    - Calls `GET /v1/time` unsigned (never attaches auth headers).
-   - Verifies incoming `X-Webhook-Signature` webhooks in constant time (with optional rotated `previous_secret` and replay window `0..=86400`s) and injects verified `PaymosWebhookEvent` items into Bevy `Events<PaymosWebhookEvent>` (failing closed if `PaymosPlugin` has not registered the event queue).
+   - Verifies incoming `X-Webhook-Signature` webhooks in constant time (with optional rotated `previous_secret` and replay window `0..=86400`s) and injects verified `PaymosWebhookEvent` items into Bevy `Messages<PaymosWebhookEvent>` (failing closed if `PaymosPlugin` has not registered the message queue).
 
 ---
 
@@ -30,10 +30,10 @@ Add `bevy_paymos` to your `Cargo.toml` from GitHub:
 
 ```toml
 [dependencies]
-bevy_paymos = { git = "https://github.com/Paymos-labs/bevy-paymos", tag = "v1.0.0" }
+bevy_paymos = { git = "https://github.com/Paymos-labs/bevy-paymos", tag = "v1.1.0" }
 ```
 
-`bevy_paymos` depends only on headless `bevy_app = "0.15"`, `bevy_ecs = "0.15"`, `serde`, and `serde_json` — no OS windowing, audio, GPU, or OpenSSL/C libraries are required, so both game clients and headless dedicated servers compile cleanly. Tested in CI on Rust `1.85.1` and `stable` (`Cargo.toml` declares `rust-version = "1.80"`).
+`bevy_paymos` depends only on headless `bevy_app = "0.20"`, `bevy_ecs = "0.20"`, `serde`, and `serde_json` — no OS windowing, audio, GPU, or OpenSSL/C libraries are required, so both game clients and headless dedicated servers compile cleanly. Tested in CI on Rust `1.95.0` and `stable` (`Cargo.toml` declares `rust-version = "1.95"`).
 
 ---
 
@@ -42,30 +42,29 @@ bevy_paymos = { git = "https://github.com/Paymos-labs/bevy-paymos", tag = "v1.0.
 Order your producer and consumer systems around `PaymosSet::ValidateCheckout` for deterministic single-frame delivery:
 
 ```rust
-use bevy_app::{App, Update};
-use bevy_ecs::event::{EventReader, EventWriter};
-use bevy_ecs::schedule::IntoSystemConfigs;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use bevy_paymos::{
     PaymosCheckoutRejected, PaymosCheckoutRequested, PaymosCheckoutValidated, PaymosPlugin,
     PaymosSet,
 };
 
-fn request_checkout(mut writer: EventWriter<PaymosCheckoutRequested>) {
+fn request_checkout(mut writer: MessageWriter<PaymosCheckoutRequested>) {
     // URL returned by your trusted game backend after calling POST https://api.paymos.io/v1/invoices
-    writer.send(PaymosCheckoutRequested::for_order(
+    writer.write(PaymosCheckoutRequested::for_order(
         "order-42",
         "https://checkout.paymos.io/invoice/inv_74BPZFhr9qy9Uz2fbRkdJX",
     ));
 }
 
-fn on_checkout_validated(mut events: EventReader<PaymosCheckoutValidated>) {
+fn on_checkout_validated(mut events: MessageReader<PaymosCheckoutValidated>) {
     for ev in events.read() {
         // Safe to launch `ev.url` in the player's external browser.
         println!("Opening Paymos checkout {} for order {:?}", ev.url, ev.order_id);
     }
 }
 
-fn on_checkout_rejected(mut events: EventReader<PaymosCheckoutRejected>) {
+fn on_checkout_rejected(mut events: MessageReader<PaymosCheckoutRejected>) {
     for ev in events.read() {
         eprintln!("Rejected checkout [{}]: {}", ev.code, ev.reason);
     }

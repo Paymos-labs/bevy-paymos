@@ -2,6 +2,11 @@
 
 All notable changes to `bevy_paymos` are documented in this file.
 
+## [1.1.0] - 2026-12-20
+
+### Changed
+- Upgraded headless Bevy dependencies to Bevy `0.20` (`bevy_app = "0.20"`, `bevy_ecs = "0.20"`, MSRV Rust `1.95`), migrating buffered ECS queues to `Message` / `MessageReader` / `MessageWriter` / `Messages<T>` (`add_message`).
+
 ## [1.0.0] - 2026-12-19
 
 ### Added
