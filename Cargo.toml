@@ -1,0 +1,20 @@
+[package]
+name = "bevy_paymos"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Paymos stablecoin and XAUT Hosted Checkout, HMAC-SHA256 backend signing, and webhook verification plugin for Bevy."
+homepage = "https://paymos.io/docs/server-sdks"
+documentation = "https://paymos.io/docs/server-sdks"
+repository = "https://github.com/Paymos-labs/bevy-paymos"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+authors = ["Alex Volkov <alex@paymos.io>", "Paymos Labs <support@paymos.io>"]
+keywords = ["bevy", "paymos", "payments", "crypto", "checkout"]
+categories = ["game-development", "api-bindings"]
+
+[dependencies]
+bevy_app = "0.15"
+bevy_ecs = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
